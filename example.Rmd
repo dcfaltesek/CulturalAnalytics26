@@ -1,0 +1,250 @@
+---
+title: "Example Markdown Fall 26"
+output: html_document
+date: "2026-11-30"
+---
+
+```{r setup, include=FALSE}
+knitr::opts_chunk$set(echo = TRUE)
+key <- c("C", "C#", "D", "D#", "E", "F",
+          "F#", "G", "G#", "A", "A#", "B")
+key_number<-c(0:11)
+keys<-data.frame(key, key_number)
+
+```
+
+## An example of what to do
+
+We should start by including a graphic:
+
+
+![](image.png){width=150px}
+
+To really get us started, let's import some libraries.
+
+```{r import libraries}
+library(ggplot2)
+library(dplyr)
+library(lubridate)
+library(knitr)
+library(tidyr)
+
+#and lets load in some data, remember a markdown is a fresh instance 
+library(readr)
+hot_long_1_ <- read_csv("hot_long(1).csv")
+```
+
+## Some basic central tendancy work
+So what are the tempos really like? I hear that all songs are in C and 120 BPM, some random website said so.
+
+```{r analysis, warning=FALSE}
+hot_long_2<-hot_long_1_ %>% 
+  #add year column
+  mutate("year"=
+           #now detect the date
+           year(ymd(WeekID)))
+  
+hot_long_2 %>% 
+  #filter this so we only see later than 2000
+  filter(year>2000) %>% 
+ggplot(aes(tempo, danceability, colour=year))+geom_jitter()+facet_wrap(~key)+
+  #and now for some fun
+  scale_color_viridis_c()
+```
+
+So like, where is the central tendency? I just don't see it. Could bland music critics be being bland again? It gets worse, key zero in the old spotify API was the key of C.
+
+```{r density}
+hot_long_2 %>% filter(year>2000) %>% ggplot(aes(tempo, Weeks.on.Chart))+
+  geom_density2d()
+```
+
+BLARG! I see a bimodal distribution here! Sometimes the central tendency isn't a single value or vector at all! Perhaps that was the heart of cultural analytics all along, exploratory data science.
+
+Perhaps we should try some additional exploration to connect basic measures to theory. That green button adds chunks by the way, also each one needs a UNIQUE NAME.
+
+```{r density2}
+hot_long_2 %>% filter(year>2000) %>% ggplot(aes(tempo, Weeks.on.Chart, colour=key))+
+  geom_density2d()
+```
+
+Ok, but what if that is like other keys making it worse.
+```{r popularity}
+hot_long_2 %>% filter(year>2000) %>% ggplot(aes(tempo, Weeks.on.Chart))+geom_density2d()+facet_wrap(~key)
+
+```
+
+For your reference the basic spotify keys are:
+```{r keys}
+kable(keys, caption = "here are your spotify keys")
+```
+
+And what if we actually want to know the most common key:
+```{r keys detected}
+hot_long_2%>% filter(year>2000) %>% count(key) %>% kable()
+```
+So we have no rejected the entire premise of a single sound. Instead we see diverse sounds at diverging tempos and in many keys. Maybe we need a scatterplot...
+
+```{r tempo at the top, warning=FALSE}
+hot_long_2%>% filter(year>2000) %>% filter(Peak.Position < 11) %>% ggplot(aes(tempo, Peak.Position, colour=Weeks.on.Chart))+geom_jitter()+scale_color_viridis_c()
+```
+
+Now lets do some lyrics why not
+
+```{r sentiment load}
+library(tidytext)
+library(dplyr)
+library(tidyr)
+library(ggplot2)
+library(textdata)
+library(ggrepel)
+library(readr)
+mostswift <- read_csv("mostswift.csv")
+```
+
+How about not taylor...
+```{r sentiment}
+library(tidytext)
+music<-mostswift %>% filter(Taylor.Swift==0)
+
+
+music_songs_counted <- music %>%
+  unnest_tokens(word, song_lyric) %>%
+  count(six_id, word, sort = TRUE)%>%
+  rename(per_line = n)
+
+afinn<-get_sentiments("afinn")
+
+with_scores<-music_songs_counted%>%
+  inner_join(afinn, by="word") 
+
+scores_per_song<-with_scores%>%
+  group_by(six_id)%>%
+  #notice our per line strategy is SUM
+  summarize(line_value=sum(value), line_var=sd(value))
+
+music_sentiments<-inner_join(music, scores_per_song, by="six_id")
+
+tracks<-music_sentiments%>%
+  group_by(track_name)%>%
+  #adds up the scores for each line, adds the track number, and then album name
+  summarize(song_value=sum(line_value), song_sd=mean(line_var))%>%
+  ungroup()
+```
+
+So of those songs which is the most positive?
+
+```{r track level high}
+tracks %>% arrange(desc(song_value)) %>%  slice(c(1:10, (n()-9):n())) %>% kable
+
+```
+how about a quick graphic
+
+```{r sentiment graphic}
+#quick add some additional data
+albums<-music %>% select(six_id, album_name, track_name, Chili.Peppers, Foo.Fighters, Lil.Wayne, Vulfpeck, Kanye.West) %>% pivot_longer(-c(album_name, track_name)) %>% filter(value!=0)
+
+
+complete_music<-inner_join(tracks, albums, by="track_name")
+
+```
+
+So now we can actuall plot stuff...
+
+```{r sentiment plot}
+complete_music %>% ggplot(aes(song_value, song_sd, colour=name))+geom_jitter()
+```
+That's a cool space.
+
+What about the topics?
+```{r topic models}
+library(tidytext)
+library(topicmodels)
+library(ggplot2)
+library(dplyr)
+library(tidyr)
+library(tm)
+library(stringr)
+
+#lets get back to square zero
+albums2<-albums %>% filter(name != "six_id")
+music2<-inner_join(music, albums2)
+
+A<-music2 %>% filter(Lil.Wayne ==1) %>% sample_n(20)
+AA<-music2 %>% filter(Chili.Peppers==1) %>% sample_n(20)
+AAA<-music2 %>% filter(Kanye.West ==1) %>% sample_n(20)
+AAAA<-music2 %>% filter(Foo.Fighters ==1) %>% sample_n(20)
+AAAAA<-music2 %>% filter(Vulfpeck ==1) %>% sample_n(20)
+
+music3<-bind_rows(A, AA, AAA, AAAA, AAAAA)
+
+
+dtm <- music3 |>
+  unnest_tokens(word, song_lyric) |>
+  anti_join(stop_words, by = "word") |>
+  count(six_id, word) |>
+  cast_dtm(document = six_id, term = word, value = n)
+
+musicLDA<-LDA(dtm, k = 10, control = list(seed = 1234))
+
+
+terms(musicLDA, k=5) %>% kable()
+
+```
+We have a model loaded now with terms.  Take the next steps...
+
+```{r the topic graphic}
+music_documents <- tidy(musicLDA, matrix = "gamma")
+music_documents<-music_documents %>% mutate(document = as.numeric(document))
+
+music_documents<-music_documents %>% mutate(document = as.numeric(document))
+
+#and this is the real deep key - NOT IN THE TEXTBOOK
+music_wide<-music_documents %>%
+  pivot_wider(id_cols=document, 
+              names_from = topic,
+              values_from = c(gamma))
+
+
+#fix music for a quick join
+colnames(music)[1]<-"document"
+music_information<-inner_join(music_documents, music)
+
+#and because we like to party
+
+albums2<-albums %>% filter(name != "six_id")
+dupes<-data.frame(dupes=c("Intro", "Grown Man", "Shine"))
+albums3<-albums2 %>% filter(!track_name %in% dupes )
+
+music_information2<-inner_join(music_information, albums3, by="track_name")
+
+#give a quick rename
+colnames(music_information2)[14]<-"Artist"
+
+topic_breakdown<-music_information2 %>% filter(gamma > .9) %>% group_by(Artist) %>% count(topic)
+
+topic_breakdown %>% ggplot(aes(as.factor(topic), n, colour=Artist))+geom_point()
+
+```
+One last new idea....
+
+```{r topic dendrogram}
+library(tibble)
+topic_wide <- tidy(musicLDA, matrix = "beta") %>%
+  pivot_wider(
+    id_cols = topic,
+    names_from = term,
+    values_from = beta,
+    names_prefix = "word_"
+  ) %>%
+  column_to_rownames("topic")
+
+topic_dist <- dist(topic_wide)
+
+topic_cluster <- hclust(topic_dist, method = "ward.D2")
+
+plot(topic_cluster)
+
+```
+
+Why do we have markdowns? They allow you to make a data rich argument with text and code in a way that readers can easily reproduce. 
