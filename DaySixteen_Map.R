@@ -1,5 +1,3 @@
-register_google(key = "AIzaSyA9h3YHfPQrvo0rEOZMaSdD3mt1hG5Nqvs")
-
 (map <- get_googlemap("los angeles", zoom = 12))
 
 ggmap(map)
